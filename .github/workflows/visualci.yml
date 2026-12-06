@@ -1,0 +1,47 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  render-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Run the Skia render tests
+        run: |
+          dotnet build tests/Avalonia.Skia.RenderTests/Avalonia.Skia.RenderTests.csproj -c Release
+          # A changed render fails its test; VisualCI shows the change, so keep going
+          dotnet test --project tests/Avalonia.Skia.RenderTests/Avalonia.Skia.RenderTests.csproj -c Release --no-build || true
+
+      - name: Collect the renders
+        run: |
+          cd tests/TestFiles/Skia
+          find . -name '*.out.png' | while read -r f; do
+            out="$GITHUB_WORKSPACE/visualci-out/${f%.out.png}.png"
+            mkdir -p "$(dirname "$out")"
+            cp "$f" "$out"
+          done
+          find "$GITHUB_WORKSPACE/visualci-out" -name '*.png' | wc -l
+
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
